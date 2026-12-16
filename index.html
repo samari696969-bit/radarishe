@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Радар БПЛА</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--tx:#14201a;--mut:#5b6b62;--line:#d5ddd8;--land:#e3ebe6;--danger:#d92d20;--det:#e08a00;--ok:#1a9c5b}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1410;--card:#121e18;--tx:#e6f2ea;--mut:#8aa396;--line:#22352b;--land:#14261d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;gap:8px;flex-wrap:wrap}
+h1{font-size:18px;margin:0}.t{color:var(--mut);font-size:12px}
+.bar{display:flex;gap:6px;overflow-x:auto}
+button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer;white-space:nowrap}
+button.on{border-color:var(--tx);font-weight:600}
+#map{height:52vh;min-height:300px;background:var(--bg);margin:0 10px;border:1px solid var(--line);border-radius:14px}
+.leaflet-container{background:var(--bg)}
+#hist{margin:10px;display:flex;flex-direction:column;gap:6px}
+.ev{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.ev .h{display:flex;gap:8px;align-items:center}.ev b{flex:1}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.ev p{margin:4px 0 0;font-size:13px;color:var(--mut)}
+a{color:inherit}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>📡 Радар БПЛА</h1><div class="t" id="upd">Загрузка…</div></div>
+  <div class="bar" id="per"></div>
+</header>
+<div id="map"></div>
+<div style="padding:8px 14px" class="bar"><span class="t" id="sel">Все регионы</span><button id="reset" hidden>Сбросить</button></div>
+<div id="hist"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// Файл с границами регионов РФ (GeoJSON, поле name на русском). Положите рядом.
+var GEO_URL="data/regions.geojson", EVENTS_URL="data/events.json", STATUS_URL="data/status.json", ACTIVE_HOURS=3;
+var COL={danger:"#d92d20",det:"#e08a00",clear:"#1a9c5b"}, NAME={danger:"Угроза",det:"Фиксация",clear:"Отбой"};
+var hours=24, events=[], layer, selStem=null;
+var map=L.map("map",{zoomControl:true,attributionControl:false}).setView([60,95],3);
+
+function stemOf(f){return (f.properties.name||f.properties.NAME||"").toLowerCase().replace(/ё/g,"е")}
+function match(stem,f){return stemOf(f).indexOf(stem)>-1}
+function status(f){
+  // последнее событие по региону за ACTIVE_HOURS; «отбой» снимает тревогу
+  var lim=Date.now()/1000-ACTIVE_HOURS*3600;
+  for(var i=0;i<events.length;i++){var e=events[i];if(e.ts>lim&&match(e.region,f))return e.status}
+  return null;
+}
+function style(f){var s=status(f);return{color:"#6b8576",weight:.6,fillColor:s?COL[s]:"#8aa396",fillOpacity:s?.65:.12}}
+function paint(){if(layer)layer.setStyle(style)}
+function fmt(ts){return new Date(ts*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+
+function renderHist(){
+  var lim=Date.now()/1000-hours*3600,H=document.getElementById("hist"),n=0;H.innerHTML="";
+  events.forEach(function(e){
+    if(e.ts<lim||(selStem&&e.region!==selStem)||n>=200)return;n++;
+    var d=document.createElement("div");d.className="ev";
+    d.innerHTML='<div class="h"><span class="dot" style="background:'+COL[e.status]+'"></span><b>'+esc(e.region)+' · '+NAME[e.status]+'</b><span class="t">'+fmt(e.ts)+'</span></div><p>'+esc(e.text)+'</p><p>'+
+      (e.link?'<a href="'+esc(e.link)+'" target="_blank" rel="noopener">'+esc(e.src)+'</a>':esc(e.src))+'</p>';
+    H.appendChild(d);
+  });
+  if(!n)H.innerHTML='<p class="t" style="margin:6px 4px">Событий за период нет</p>';
+}
+function load(){
+  fetch(EVENTS_URL+"?t="+Date.now()).then(function(r){return r.json()}).then(function(j){
+    events=j;paint();renderHist();
+    fetch(STATUS_URL+"?t="+Date.now()).then(function(r){return r.json()}).then(function(st){
+      var age=Date.now()/1000-st.ts,u=document.getElementById("upd");
+      u.textContent=age>300?"⚠ Данные устарели ("+Math.round(age/60)+" мин)":st.ok?"Обновлено "+new Date(st.ts*1000).toLocaleTimeString("ru-RU"):"⚠ Часть источников недоступна";
+    }).catch(function(){});
+  }).catch(function(){document.getElementById("upd").textContent="⚠ Нет связи с данными"});
+}
+fetch(GEO_URL).then(function(r){return r.json()}).then(function(g){
+  layer=L.geoJSON(g,{style:style,onEachFeature:function(f,l){
+    l.bindTooltip(f.properties.name||"",{sticky:true});
+    l.on("click",function(){
+      var low=stemOf(f),hit=null;
+      events.forEach(function(e){if(!hit&&low.indexOf(e.region)>-1)hit=e.region});
+      selStem=hit||low;
+      document.getElementById("sel").textContent=f.properties.name;
+      document.getElementById("reset").hidden=false;renderHist();
+    });
+  }}).addTo(map);
+  map.fitBounds([[41,19],[78,180]]);paint();
+}).catch(function(){document.getElementById("upd").textContent="Нет regions.geojson"});
+
+document.getElementById("reset").onclick=function(){selStem=null;this.hidden=true;document.getElementById("sel").textContent="Все регионы";renderHist()};
+var P=[[1,"1 ч"],[6,"6 ч"],[24,"24 ч"],[168,"7 дн"]],pb=document.getElementById("per");
+P.forEach(function(p){var b=document.createElement("button");b.textContent=p[1];if(p[0]==hours)b.className="on";
+  b.onclick=function(){hours=p[0];[].forEach.call(pb.children,function(x){x.className=""});b.className="on";renderHist()};pb.appendChild(b)});
+load();setInterval(load,30000);
+</script>
+</body>
+</html>
