@@ -10,7 +10,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("radar")
 
 # ===== НАСТРОЙКИ =====
-TG_CHANNELS = ["channel_one", "channel_two"]   # публичные каналы: t.me/<имя>
+TG_CHANNELS = ["t.me/bplarussiaru", "t.me/kupolrussia", "t.me/KupolTulOblast"]   # публичные каналы: t.me/<имя>
 MAX_TOKEN = os.getenv("MAX_BOT_TOKEN", "")      # токен бота; бот должен быть админом канала
 MAX_API = "https://platform-api2.max.ru"        # нужен сертификат Минцифры в доверенных
 DATA = os.getenv("DATA_DIR", "data")
